@@ -22,6 +22,7 @@ Each playbook walks through an investigation from alert to verdict to containmen
 | [Business email compromise](playbooks/business-email-compromise/README.md) | Email | A suspicious inbox rule or forwarding, a banking-details change request, payment fraud, or a payment email that arrived late or altered | T1114.003, T1564.008, T1534, T1656 |
 | [Suspicious PowerShell](playbooks/suspicious-powershell/README.md) | Endpoint | An encoded or obfuscated PowerShell alert, an Office app spawning scripts, or ClickFix | T1059.001, T1027.010, T1105, T1204.004 |
 | [NemesIIS IIS/ASP.NET RCE (CVE-2026-142748)](playbooks/nemesiis-iis-rce/README.md) | Endpoint | w3wp.exe spawning shells or recon tools, a web shell on an IIS server, or scoping exposure to NemesIIS / IIS2Bleed | T1190, T1505.003, T1059.003, T1552.001, T1053.005, T1136.001 |
+| [NemesIIS exposure & patching (Vulnerability Management tables only)](playbooks/nemesiis-tvm-only/README.md) | Endpoint | Your tenant only has the `DeviceTvm*` tables (no `DeviceProcessEvents` / `DeviceInfo`) and you need to find exposed, unpatched IIS servers | T1190 |
 
 ### How the playbooks connect
 
@@ -87,6 +88,7 @@ lab/                                # cloud detection engineering lab: Terraform
 
 ## Changelog
 
+- **2026-12-11**: Added NemesIIS exposure & patching playbook for tenants with only Defender Vulnerability Management tables: CVE coverage check, vulnerable devices, IIS/Exchange/SharePoint inventory, priority list, patch status summary, and an on-host compromise checklist.
 - **2026-12-11**: Added NemesIIS playbook (CVE-2026-142748 IIS/ASP.NET pre-auth RCE, plus IIS2Bleed CVE-2026-145705): IIS server scoping and exposure, triage scoreboard, w3wp shell children, compile-then-shell sequence, exploit markers, o_XXXXXX.txt staging, compilation artifacts, command history, machine-key and secret theft, hashes, dropped files, C2, web shells, persistence and privesc, scanner inbound, device timeline. Added 2 detection rules (16 total) with Sentinel versions.
 - **2026-11-27**: Added user compromise playbook (account takeover, any trigger): user profile and alerts, risky sign-ins, sign-in baseline, auth timeline, token replay, attacker IP timeline, persistence, mailbox rules and activity, outbound email, data access, initial access, blast radius by IP and by recipient.
 - **2026-11-27**: Business email compromise playbook: added steps 7–10 for a delayed or altered payment email (outbound trace with send-to-mail-flow delay, attachment hash comparison, message tampering in the mailbox, lookalike domains in the thread), a header-checking table, and a triage table.

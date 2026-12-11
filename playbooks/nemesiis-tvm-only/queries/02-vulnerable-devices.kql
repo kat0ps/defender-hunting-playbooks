@@ -1,0 +1,17 @@
+// Step 2: Devices Defender assesses as still vulnerable to NemesIIS and/or IIS2Bleed
+// Each row = a device missing the December 2026 update(s). This is EXPOSURE, not compromise.
+// NeedsDotNetUpdate -> CVE-2026-142748 (NemesIIS). NeedsWindowsCU -> CVE-2026-145705 (IIS2Bleed).
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01","web-srv02"]) ; empty = all
+DeviceTvmSoftwareVulnerabilities
+| where CveId in ("CVE-2026-142748", "CVE-2026-145705")
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| summarize CVEs = make_set(CveId),
+            Software = make_set(strcat(SoftwareName, " ", SoftwareVersion)),
+            RecommendedUpdates = make_set(RecommendedSecurityUpdate),
+            UpdateIds = make_set(RecommendedSecurityUpdateId)
+    by DeviceId, DeviceName, OSPlatform, OSVersion
+| extend NeedsDotNetUpdate = set_has_element(CVEs, "CVE-2026-142748"),
+         NeedsWindowsCU    = set_has_element(CVEs, "CVE-2026-145705"),
+         NoPatchAvailable  = OSPlatform in~ ("WindowsServer2012", "WindowsServer2012R2")
+| project DeviceName, OSPlatform, NeedsDotNetUpdate, NeedsWindowsCU, NoPatchAvailable, RecommendedUpdates, UpdateIds, Software, DeviceId
+| sort by NeedsDotNetUpdate desc, NoPatchAvailable desc, DeviceName asc
