@@ -1,0 +1,26 @@
+// Detection: NemesIIS - exploit/operator markers, o_XXXXXX.txt output staging, or a web shell written by IIS
+// Playbook: playbooks/nemesiis-iis-rce/README.md
+// Severity: High | Frequency: Every 1 hour | MITRE: T1190, T1505.003, T1552.001
+// Entities: Device = DeviceId
+// Tuning: deployments that publish .aspx files via a script running under w3wp will match the web shell leg; exclude the deploy path
+// Status: Untested
+let markerRegex = @"(?i)(NEMESIIS|__NEM_|hackedhacked|\{0\}\{0\}149|svc_iis|ARTEX-AVK-|GodPotato)";
+union
+    (DeviceProcessEvents
+     | where Timestamp > ago(4h)
+     | where ProcessCommandLine matches regex markerRegex
+     | extend Reason = strcat("Marker in command line: ", extract(markerRegex, 1, ProcessCommandLine)), Evidence = ProcessCommandLine),
+    (DeviceFileEvents
+     | where Timestamp > ago(4h)
+     | where FolderPath contains @"\Windows\Temp\" and FileName matches regex @"(?i)^o_[a-z0-9]{6}\.txt$"
+     | extend Reason = "NemesIIS output staging file", Evidence = FolderPath),
+    (DeviceFileEvents
+     | where Timestamp > ago(4h)
+     | where ActionType in ("FileCreated", "FileRenamed")
+     | where FileName matches regex @"(?i)^(svc_[a-z0-9]{6}|_vti_[0-9a-f]{6}|health)\.(aspx|ashx)$"
+          or (FileName matches regex @"(?i)\.(aspx|ashx|asmx)$"
+              and InitiatingProcessFileName in~ ("w3wp.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "certutil.exe")
+              and not(FolderPath has @"\Temporary ASP.NET Files\"))
+     | extend Reason = "Possible web shell written", Evidence = FolderPath)
+| project Timestamp, ReportId, DeviceId, DeviceName, Reason, Evidence,
+          InitiatingProcessFileName, InitiatingProcessCommandLine, SHA256

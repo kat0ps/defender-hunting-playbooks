@@ -1,0 +1,66 @@
+// Step 2: Triage scoreboard - every device scored against all NemesIIS signals
+// Weights mirror README.md triage table. Score >= 10 = treat as compromised. 6-9 = investigate now.
+// 1-5 = suspicious / targeted. Work top-down; then scope individual devices with queries 03-17.
+let lookback = 14d;
+let targetDevices = dynamic([]);   // empty = all devices
+let DevFilter = (T:(DeviceName:string)) { T | where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices) };
+let MarkerRegex = @"(?i)(NEMESIIS|__NEM_|hackedhacked|o_sdolj4|\{0\}\{0\}149|svc_iis|ARTEX-AVK-|GodPotato|avkiller)";
+let BadHashes = dynamic(["f004643fe2538eae4051661e0a567498d46c81c934bf0e0a8ea2ed454e39cc41","f7ad94dd80c54168eb486024dd143143543c0e930e4d6789d37b49c3d4088579",
+    "64e12790ce9c2034a88f5ab07bbce5ff7f44a0709e06b908a52df239b0ab8cdb","a976f0d51770b827dc18a34203d5553d09c95834183e8a614b648ce5f8963e01","958313a5d79f9746dfc993f86b27f14a5b1afde8828c4ce6b1a250317eb2a93e"]);
+let BadIPs = dynamic(["149.104.111.71","180.71.194.241","132.243.175.158","179.43.175.22"]);
+let BadDomains = dynamic(["888317.xyz","f1push-eino.workers.dev","179.43.175.22.nip.io"]);
+let ScannerIPs = dynamic(["23.95.230.28","23.154.136.177","23.157.88.31","38.91.106.5","38.99.82.151","38.107.226.234","38.114.123.5","38.143.66.60",
+    "64.227.158.5","67.220.72.79","67.220.73.34","67.220.85.202","134.209.196.5","134.209.214.41","137.184.195.44","138.197.154.169","159.65.90.60",
+    "162.243.114.228","169.197.142.15","178.62.196.82","178.128.46.165","180.102.245.171","203.55.81.2","211.167.32.172","211.167.38.218",
+    "211.167.38.226","211.167.49.15","211.167.49.80","216.36.117.81"]);
+let Shells = dynamic(["cmd.exe","powershell.exe","pwsh.exe","certutil.exe","mshta.exe","whoami.exe","hostname.exe","ipconfig.exe","tasklist.exe",
+    "netstat.exe","net.exe","net1.exe","route.exe","findstr.exe","reg.exe","cscript.exe","wscript.exe","rundll32.exe","bitsadmin.exe","curl.exe"]);
+let Proc = DeviceProcessEvents | where Timestamp > ago(lookback) | invoke DevFilter();
+let Files = DeviceFileEvents | where Timestamp > ago(lookback) | invoke DevFilter();
+let Net = DeviceNetworkEvents | where Timestamp > ago(lookback) | invoke DevFilter();
+let A = Proc | where ProcessCommandLine matches regex MarkerRegex or InitiatingProcessCommandLine matches regex MarkerRegex
+             | summarize T = min(Timestamp) by DeviceName | extend Signal = "A-Marker", Weight = 10;
+let B1 = union (Proc | where SHA256 in (BadHashes)), (Files | where SHA256 in (BadHashes))
+             | summarize T = min(Timestamp) by DeviceName | extend Signal = "B-BadHash", Weight = 10;
+let B2 = Net | where RemoteIP in (BadIPs) or RemoteUrl has_any (BadDomains)
+             | summarize T = min(Timestamp) by DeviceName | extend Signal = "B-C2Contact", Weight = 10;
+let C = Files | where FolderPath contains @"\Windows\Temp\" and FileName matches regex @"(?i)^o_[a-z0-9]{6}\.txt$"
+             | summarize T = min(Timestamp) by DeviceName | extend Signal = "C-o_txt", Weight = 8;
+let D = Proc | where InitiatingProcessFileName =~ "w3wp.exe" and FileName in~ (Shells)
+             | summarize T = min(Timestamp) by DeviceName | extend Signal = "D-w3wpShell", Weight = 6;
+let E = Proc | where InitiatingProcessFileName =~ "w3wp.exe" and FileName in~ ("vbc.exe","csc.exe")
+             | project DeviceName, DeviceId, P = InitiatingProcessId, CT = Timestamp
+             | join kind=inner (Proc | where InitiatingProcessFileName =~ "w3wp.exe" and FileName in~ (Shells)
+                                     | project DeviceId, P = InitiatingProcessId, ST = Timestamp) on DeviceId, P
+             | where ST between (CT .. (CT + 2m))
+             | summarize T = min(ST) by DeviceName | extend Signal = "E-CompileThenShell", Weight = 8;
+let G = Files | where ActionType in ("FileCreated","FileModified","FileRenamed")
+              | where FileName matches regex @"(?i)\.(aspx|ashx|asmx|asp)$" and not(FolderPath has @"\Temporary ASP.NET Files\")
+              | where InitiatingProcessFileName in~ ("w3wp.exe","cmd.exe","powershell.exe","pwsh.exe","certutil.exe")
+                   or FileName matches regex @"(?i)^(svc_[a-z0-9]{6}|_vti_[0-9a-f]{6}|health)\.aspx$"
+              | summarize T = min(Timestamp) by DeviceName | extend Signal = "G-WebShell", Weight = 8;
+let H = union
+          (DeviceEvents | where Timestamp > ago(lookback) | invoke DevFilter()
+             | where (ActionType in ("ScheduledTaskCreated","ScheduledTaskUpdated") and tostring(parse_json(AdditionalFields).TaskName) matches regex @"(?i)(WinUpdate|WinComponent|WinWatchdog)")
+                  or (ActionType == "UserAccountCreated" and AccountName startswith "svc_iis")),
+          (DeviceRegistryEvents | where Timestamp > ago(lookback) | invoke DevFilter()
+             | where (RegistryKey has @"\CurrentVersion\Run" and RegistryValueName in~ ("WinComponent","WinUpdateE7RH"))
+                  or (RegistryKey has @"\Windows Defender\Exclusions\" and InitiatingProcessParentFileName in~ ("w3wp.exe","cmd.exe","powershell.exe")))
+        | summarize T = min(Timestamp) by DeviceName | extend Signal = "H-Persistence", Weight = 8;
+let I = union
+          (Proc | where InitiatingProcessFileName =~ "w3wp.exe" or InitiatingProcessParentFileName =~ "w3wp.exe"
+                | where ProcessCommandLine matches regex @"(?i)(machineKey|AutoGenKeys|connectionString|whoami\s+/user)"),
+          (Net | where RemoteIP == "169.254.169.254" and (InitiatingProcessFileName =~ "w3wp.exe" or InitiatingProcessParentFileName =~ "w3wp.exe"))
+        | summarize T = min(Timestamp) by DeviceName | extend Signal = "I-SecretTheft", Weight = 8;
+let F = Files | where FolderPath has @"\Temporary ASP.NET Files\" and FileName endswith ".vb"
+              | summarize T = min(Timestamp) by DeviceName | extend Signal = "F-VbCompile(verify)", Weight = 3;
+let J = Net | where RemoteIP in (ScannerIPs)
+            | summarize T = min(Timestamp) by DeviceName | extend Signal = "J-ScannerInbound", Weight = 1;
+union A, B1, B2, C, D, E, F, G, H, I, J
+| summarize arg_min(T, Weight) by DeviceName, Signal
+| summarize Score = sum(Weight), Signals = make_set(Signal), FirstSignal = min(T), SignalCount = dcount(Signal) by DeviceName
+| extend Verdict = case(Score >= 10 or Signals has_any ("A-Marker","B-BadHash","B-C2Contact","G-WebShell","H-Persistence","I-SecretTheft"), "CONFIRMED - contain",
+                        Score >= 6, "PROBABLE - investigate now",
+                        Score >= 2, "SUSPICIOUS - validate",
+                        "TARGETED ONLY")
+| sort by Score desc, FirstSignal asc

@@ -1,0 +1,20 @@
+// Step 11: Known malicious hashes across file, process and image-load telemetry
+// Add hashes from the Huntress GitHub IoC table and Acronis TRU advisory to the list.
+let lookback = 30d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+let BadHashes = dynamic([
+    "f004643fe2538eae4051661e0a567498d46c81c934bf0e0a8ea2ed454e39cc41",  // nw.exe - TDGate (run as C:\Windows\TEMP\svchost.exe)
+    "f7ad94dd80c54168eb486024dd143143543c0e930e4d6789d37b49c3d4088579",  // avkiller_2d.zip - FleetAgent deployment archive
+    "64e12790ce9c2034a88f5ab07bbce5ff7f44a0709e06b908a52df239b0ab8cdb",  // WINMM.dll - sideloaded by zoom.exe
+    "a976f0d51770b827dc18a34203d5553d09c95834183e8a614b648ce5f8963e01",  // FleetAgent protected payload
+    "958313a5d79f9746dfc993f86b27f14a5b1afde8828c4ce6b1a250317eb2a93e"   // v8agent.exe / winsvc.exe - FleetAgent V8
+]);
+union
+    (DeviceFileEvents      | where Timestamp > ago(lookback) | where SHA256 in (BadHashes) or InitiatingProcessSHA256 in (BadHashes) | extend Source = "File"),
+    (DeviceProcessEvents   | where Timestamp > ago(lookback) | where SHA256 in (BadHashes) or InitiatingProcessSHA256 in (BadHashes) | extend Source = "Process"),
+    (DeviceImageLoadEvents | where Timestamp > ago(lookback) | where SHA256 in (BadHashes) | extend Source = "ImageLoad"),
+    (DeviceEvents          | where Timestamp > ago(lookback) | where SHA256 in (BadHashes) | extend Source = strcat("Event:", ActionType))
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| project Timestamp, DeviceName, Source, ActionType, FileName, FolderPath, SHA256, ProcessCommandLine,
+          InitiatingProcessFileName, InitiatingProcessCommandLine, DeviceId, ReportId
+| sort by Timestamp asc

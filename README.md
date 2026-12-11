@@ -21,6 +21,7 @@ Each playbook walks through an investigation from alert to verdict to containmen
 | [Phishing email triage](playbooks/phishing-triage/README.md) | Email | A user-reported phish, malicious URL click, or post-delivery removal alert | T1566.001, T1566.002, T1204 |
 | [Business email compromise](playbooks/business-email-compromise/README.md) | Email | A suspicious inbox rule or forwarding, a banking-details change request, payment fraud, or a payment email that arrived late or altered | T1114.003, T1564.008, T1534, T1656 |
 | [Suspicious PowerShell](playbooks/suspicious-powershell/README.md) | Endpoint | An encoded or obfuscated PowerShell alert, an Office app spawning scripts, or ClickFix | T1059.001, T1027.010, T1105, T1204.004 |
+| [NemesIIS IIS/ASP.NET RCE (CVE-2026-142748)](playbooks/nemesiis-iis-rce/README.md) | Endpoint | w3wp.exe spawning shells or recon tools, a web shell on an IIS server, or scoping exposure to NemesIIS / IIS2Bleed | T1190, T1505.003, T1059.003, T1552.001, T1053.005, T1136.001 |
 
 ### How the playbooks connect
 
@@ -33,6 +34,7 @@ Password spray ──successful sign-in─────────────�
 Leaked credentials ──password used─────────────────────────────┘
 Business email compromise ◀──inbox rules / fraud emails── any compromised account
 User compromise ──routes to──▶ AiTM · Password spray · Leaked credentials · BEC (once the entry point is known)
+NemesIIS (IIS RCE) ──w3wp spawned PowerShell──▶ Suspicious PowerShell
 ```
 
 ## Cloud detection engineering lab
@@ -41,7 +43,7 @@ A hands-on [lab](lab/README.md) that deploys Microsoft Sentinel on Azure with **
 
 ## Detections
 
-**14 rule-ready detections** (Timestamp, ReportId and entity columns included) that you can run as hunts or deploy as Defender custom detection rules. Each one links back to the playbook to follow when it fires.
+**16 rule-ready detections** (Timestamp, ReportId and entity columns included) that you can run as hunts or deploy as Defender custom detection rules. Each one links back to the playbook to follow when it fires.
 
 See the **[detections index](detections/README.md)** for severity, frequency, MITRE techniques, deployment steps and test status.
 
@@ -49,7 +51,7 @@ See the **[detections index](detections/README.md)** for severity, frequency, MI
 |---|---|
 | Identity | Impossible travel · AiTM automation user agent · AiTM click then new-IP sign-in · AiTM session replay · Password spray compromise · Legacy auth success |
 | Email | BEC high-risk inbox rule · BEC external forwarding · BEC VIP impersonation · Malicious URL click |
-| Endpoint | Office spawning script engines · Encoded PowerShell download · ClickFix (Run dialog) · Defender/AMSI tampering |
+| Endpoint | Office spawning script engines · Encoded PowerShell download · ClickFix (Run dialog) · Defender/AMSI tampering · NemesIIS compile-then-shell / recon · NemesIIS markers, staging and web shells |
 
 ## Templates
 
@@ -85,6 +87,7 @@ lab/                                # cloud detection engineering lab: Terraform
 
 ## Changelog
 
+- **2026-12-11**: Added NemesIIS playbook (CVE-2026-142748 IIS/ASP.NET pre-auth RCE, plus IIS2Bleed CVE-2026-145705): IIS server scoping and exposure, triage scoreboard, w3wp shell children, compile-then-shell sequence, exploit markers, o_XXXXXX.txt staging, compilation artifacts, command history, machine-key and secret theft, hashes, dropped files, C2, web shells, persistence and privesc, scanner inbound, device timeline. Added 2 detection rules (16 total) with Sentinel versions.
 - **2026-11-27**: Added user compromise playbook (account takeover, any trigger): user profile and alerts, risky sign-ins, sign-in baseline, auth timeline, token replay, attacker IP timeline, persistence, mailbox rules and activity, outbound email, data access, initial access, blast radius by IP and by recipient.
 - **2026-11-27**: Business email compromise playbook: added steps 7–10 for a delayed or altered payment email (outbound trace with send-to-mail-flow delay, attachment hash comparison, message tampering in the mailbox, lookalike domains in the thread), a header-checking table, and a triage table.
 - **2026-11-27**: Added leaked credentials playbook (single user): alert scope, user profile, password age, sign-in baseline, correct-password error codes, risky successes, persistence, mailbox abuse, infostealer leak source, blast radius.

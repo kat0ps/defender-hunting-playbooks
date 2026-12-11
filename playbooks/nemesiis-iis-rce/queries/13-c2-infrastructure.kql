@@ -1,0 +1,30 @@
+// Step 13: Outbound to known C2 / payload infrastructure + DNS lookups
+// IP lists change quickly - refresh from vendor sources.
+// Part A = network connections. Part B = DNS queries (DeviceEvents DnsQueryResponse).
+
+// ---------- PART A: network connections ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+let BadIPs = dynamic(["149.104.111.71","180.71.194.241","132.243.175.158","179.43.175.22"]);
+let BadDomains = dynamic(["888317.xyz","f1push-eino.workers.dev","179.43.175.22.nip.io"]);
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where RemoteIP in (BadIPs) or RemoteUrl has_any (BadDomains)
+     or (RemoteUrl has_any ("sslip.io", "nip.io") and InitiatingProcessFileName !in~ ("chrome.exe","msedge.exe","firefox.exe"))
+| project Timestamp, DeviceName, ActionType, RemoteIP, RemotePort, RemoteUrl, InitiatingProcessFileName,
+          InitiatingProcessCommandLine, InitiatingProcessParentFileName, DeviceId, ReportId
+| sort by Timestamp asc
+
+
+// ---------- PART B: DNS queries ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);
+DeviceEvents
+| where Timestamp > ago(lookback)
+| where ActionType == "DnsQueryResponse"
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| extend Query = tostring(parse_json(AdditionalFields).DnsQueryString)
+| where Query has_any ("888317.xyz","f1push-eino.workers.dev","179.43.175.22.nip.io") or Query endswith "sslip.io" or Query endswith "nip.io"
+| project Timestamp, DeviceName, Query, InitiatingProcessFileName, InitiatingProcessCommandLine, DeviceId, ReportId
+| sort by Timestamp asc

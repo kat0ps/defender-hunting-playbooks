@@ -1,0 +1,52 @@
+# Sentinel scheduled analytics rule, converted from the Defender XDR rule in sourceRule.
+# Terraform (lab/infra/terraform/modules/sentinel) turns this file into one
+# azurerm_sentinel_alert_rule_scheduled resource. Every field is explained in schema.md.
+id: 5afc52e6-6873-5102-b2a2-d87f448a9839
+name: "NemesIIS: exploit markers, o_XXXXXX.txt staging or web shell written"
+description: |
+  A command line contains a NemesIIS (CVE-2026-142748) exploit or operator marker (NEMESIIS, __NEM_,
+  hackedhacked, svc_iis, GodPotato...), the exploit's output staging file C:\Windows\TEMP\o_XXXXXX.txt was
+  written, or IIS / a shell wrote a web shell (.aspx/.ashx), including the health.aspx, svc_XXXXXX.aspx and
+  _vti_XXXXXX names seen in the wild.
+  MITRE sub-techniques: T1505.003 (Server Software Component: Web Shell), T1552.001 (Unsecured Credentials: Credentials In Files).
+  Playbook: https://github.com/kat0ps/defender-hunting-playbooks/blob/main/playbooks/nemesiis-iis-rce/README.md
+severity: High
+enabled: true
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: GreaterThan
+triggerThreshold: 0
+tactics: [InitialAccess, Persistence, CredentialAccess]
+techniques: [T1190, T1505, T1552]
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: HostName
+requiredDataConnectors:
+  - connectorId: MicrosoftThreatProtection
+    dataTypes: [DeviceProcessEvents, DeviceFileEvents]
+requiredTables: [DeviceProcessEvents, DeviceFileEvents]
+sourceRule: ../nemesiis-markers-staging-webshell.kql
+query: |
+  // Tuning: deployments that publish .aspx files via a script running under w3wp will match the web shell leg; exclude the deploy path
+  // Device* tables keep their names and columns in Sentinel; Timestamp -> TimeGenerated, ReportId dropped.
+  let markerRegex = @"(?i)(NEMESIIS|__NEM_|hackedhacked|\{0\}\{0\}149|svc_iis|ARTEX-AVK-|GodPotato)";
+  union
+      (DeviceProcessEvents
+       | where ProcessCommandLine matches regex markerRegex
+       | extend Reason = strcat("Marker in command line: ", extract(markerRegex, 1, ProcessCommandLine)), Evidence = ProcessCommandLine),
+      (DeviceFileEvents
+       | where FolderPath contains @"\Windows\Temp\" and FileName matches regex @"(?i)^o_[a-z0-9]{6}\.txt$"
+       | extend Reason = "NemesIIS output staging file", Evidence = FolderPath),
+      (DeviceFileEvents
+       | where ActionType in ("FileCreated", "FileRenamed")
+       | where FileName matches regex @"(?i)^(svc_[a-z0-9]{6}|_vti_[0-9a-f]{6}|health)\.(aspx|ashx)$"
+            or (FileName matches regex @"(?i)\.(aspx|ashx|asmx)$"
+                and InitiatingProcessFileName in~ ("w3wp.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "certutil.exe")
+                and not(FolderPath has @"\Temporary ASP.NET Files\"))
+       | extend Reason = "Possible web shell written", Evidence = FolderPath)
+  // Host entity: DeviceName is an FQDN but the HostName identifier expects the short name.
+  | extend HostName = tostring(split(DeviceName, ".")[0])
+  | project TimeGenerated, DeviceId, DeviceName, HostName, Reason, Evidence,
+            InitiatingProcessFileName, InitiatingProcessCommandLine, SHA256

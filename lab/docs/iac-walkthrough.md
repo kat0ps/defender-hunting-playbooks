@@ -126,7 +126,7 @@ In the VS Code file explorer (left side), open and read these, in this order:
 python lab/scripts/validate_detections.py
 ```
 
-Expected: 14 lines starting with `ok` and `14 passed, 0 failed`.
+Expected: 16 lines starting with `ok` and `16 passed, 0 failed`.
 
 📸 `01-validate-detections.png`: the **Terminal** with the full output.
 

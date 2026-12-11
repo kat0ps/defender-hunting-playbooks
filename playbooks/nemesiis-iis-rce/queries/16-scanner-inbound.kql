@@ -1,0 +1,19 @@
+// Step 16: Inbound connections from known exploitation-attempt sources
+// A hit = TARGETED, not compromised. Use the timestamps as pivots for queries 03-07 / 17.
+// Note: Defender only logs inbound connections it observes; IIS and HTTPERR logs are more complete.
+let lookback = 14d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+let ScannerIPs = dynamic(["23.95.230.28","23.154.136.177","23.157.88.31","38.91.106.5","38.99.82.151","38.107.226.234",
+    "38.114.123.5","38.143.66.60","64.227.158.5","67.220.72.79","67.220.73.34","67.220.85.202","134.209.196.5",
+    "134.209.214.41","137.184.195.44","138.197.154.169","159.65.90.60","162.243.114.228","169.197.142.15","178.62.196.82",
+    "178.128.46.165","180.102.245.171","203.55.81.2","211.167.32.172","211.167.38.218","211.167.38.226","211.167.49.15",
+    "211.167.49.80","216.36.117.81"]);
+DeviceNetworkEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where ActionType in ("InboundConnectionAccepted","ListeningConnectionCreated","ConnectionAcknowledged") or LocalPort in (80, 443)
+| where RemoteIP in (ScannerIPs)
+| summarize Connections = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+            LocalPorts = make_set(LocalPort), SourceIPs = make_set(RemoteIP)
+    by DeviceName, DeviceId
+| sort by FirstSeen asc

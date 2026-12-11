@@ -1,0 +1,13 @@
+// Step 9: Full command history of every process in a w3wp tree
+// Use per device to reconstruct the attacker's actions in order.
+let lookback = 14d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all (can be large!)
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where InitiatingProcessFileName =~ "w3wp.exe" or InitiatingProcessParentFileName =~ "w3wp.exe"
+| where FileName !in~ ("vbc.exe","csc.exe","cvtres.exe","conhost.exe")   // remove compiler noise; comment out to include
+| extend Hop = iff(InitiatingProcessFileName =~ "w3wp.exe", "1-child", "2-grandchild")
+| project Timestamp, DeviceName, Hop, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| sort by DeviceName asc, Timestamp asc
+| take 5000

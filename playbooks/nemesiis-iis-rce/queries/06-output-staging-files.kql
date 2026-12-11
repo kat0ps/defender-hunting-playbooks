@@ -1,0 +1,13 @@
+// Step 6: Output staging files C:\Windows\TEMP\o_XXXXXX.txt
+// The two-request loader writes command output here, then reads it back via the exploit.
+// Any hit = commands executed. Collect the file with Live Response (getfile) before deleting.
+let lookback = 14d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+DeviceFileEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where FolderPath contains @"\Windows\Temp\"
+| where FileName matches regex @"(?i)^o_[a-z0-9]{6}\.txt$"
+| project Timestamp, DeviceName, ActionType, FolderPath, FileName, FileSize,
+          InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessParentFileName, DeviceId, ReportId
+| sort by Timestamp asc

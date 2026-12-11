@@ -1,0 +1,13 @@
+// Step 8: Second hop - what the shell spawned by w3wp went on to run
+// Shows attacker hands-on activity: downloads, account creation, recon, payload launch.
+let lookback = 14d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where InitiatingProcessParentFileName =~ "w3wp.exe"
+| where InitiatingProcessFileName in~ ("cmd.exe","powershell.exe","pwsh.exe","cscript.exe","wscript.exe","mshta.exe","rundll32.exe")
+| project Timestamp, DeviceName, AccountName,
+          Parent = InitiatingProcessFileName, ParentCmd = InitiatingProcessCommandLine,
+          FileName, ProcessCommandLine, FolderPath, SHA256, DeviceId, ReportId
+| sort by Timestamp asc
