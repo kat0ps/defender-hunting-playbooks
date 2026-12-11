@@ -22,6 +22,8 @@ Every query returns the columns a custom detection needs: **`Timestamp`**, **`Re
 | [PowerShell: encoded download/execute](powershell-encoded-download.kql) | [YAML](sentinel/powershell-encoded-download.yaml) | [Suspicious PowerShell](../playbooks/suspicious-powershell/README.md) | High | 1h | T1059.001, T1027.010, T1105 | Untested |
 | [PowerShell: ClickFix (Run dialog)](powershell-clickfix-runmru.kql) | [YAML](sentinel/powershell-clickfix-runmru.yaml) | [Suspicious PowerShell](../playbooks/suspicious-powershell/README.md) | High | 1h / NRT | T1204.004 | Untested |
 | [PowerShell: Defender/AMSI tampering](powershell-defender-tampering.kql) | [YAML](sentinel/powershell-defender-tampering.yaml) | [Suspicious PowerShell](../playbooks/suspicious-powershell/README.md) | High | 1h | T1562.001, T1070.001 | Untested |
+| [NemesIIS: w3wp compile-then-shell / recon](nemesiis-w3wp-compile-shell-recon.kql) | [YAML](sentinel/nemesiis-w3wp-compile-shell-recon.yaml) | [NemesIIS IIS RCE](../playbooks/nemesiis-iis-rce/README.md) | High | 1h | T1190, T1505.003, T1059.003, T1105 | Untested |
+| [NemesIIS: markers, staging or web shell](nemesiis-markers-staging-webshell.kql) | [YAML](sentinel/nemesiis-markers-staging-webshell.yaml) | [NemesIIS IIS RCE](../playbooks/nemesiis-iis-rce/README.md) | High | 1h | T1190, T1505.003, T1552.001 | Untested |
 
 > The user-reported email playbook is triggered by Microsoft's built-in *Email reported by user as malware or phish* alert, so it has no separate rule. The malicious URL click rule covers the follow-up risk.
 

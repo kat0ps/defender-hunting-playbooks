@@ -1,0 +1,43 @@
+// Step 4: Exploit sequence - w3wp compiles (vbc/csc) then spawns a shell within 2 minutes
+// NemesIIS injects VB.NET that ASP.NET compiles with vbc.exe (often 2x), then w3wp runs it.
+// Part A = high-confidence correlation. Part B = vbc "in pairs" outside deploy windows (baseline).
+
+// ---------- PART A: compile -> shell, same w3wp process ----------
+let lookback = 14d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+let compileWindow = 2m;
+let Shells = dynamic(["cmd.exe","powershell.exe","pwsh.exe","whoami.exe","certutil.exe","mshta.exe","cscript.exe","wscript.exe","net.exe","hostname.exe","ipconfig.exe","tasklist.exe"]);
+let Base = DeviceProcessEvents
+    | where Timestamp > ago(lookback)
+    | where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+    | where InitiatingProcessFileName =~ "w3wp.exe";
+let Compiles = Base
+    | where FileName in~ ("vbc.exe","csc.exe")
+    | project DeviceId, DeviceName, W3wpPid = InitiatingProcessId, W3wpStart = InitiatingProcessCreationTime,
+              CompileTime = Timestamp, Compiler = FileName, CompilerCmd = ProcessCommandLine;
+let ShellsSpawned = Base
+    | where FileName in~ (Shells)
+    | project DeviceId, W3wpPid = InitiatingProcessId, W3wpStart = InitiatingProcessCreationTime,
+              ShellTime = Timestamp, Child = FileName, ChildCmd = ProcessCommandLine,
+              AppPool = extract(@"-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine);
+Compiles
+| join kind=inner ShellsSpawned on DeviceId, W3wpPid, W3wpStart
+| where ShellTime between (CompileTime .. (CompileTime + compileWindow))
+| summarize Compiles = dcount(CompileTime), FirstCompile = min(CompileTime), FirstShell = min(ShellTime),
+            Children = make_set(Child), ChildCommands = make_set(ChildCmd, 20)
+    by DeviceName, AppPool, W3wpPid
+| sort by FirstShell desc
+
+
+// ---------- PART B: vbc.exe/csc.exe bursts under w3wp (>=2 per minute) ----------
+let lookback = 14d;
+let targetDevices = dynamic([]);
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where InitiatingProcessFileName =~ "w3wp.exe" and FileName in~ ("vbc.exe","csc.exe")
+| summarize Count = count(), Compilers = make_set(FileName),
+            AppPool = any(extract(@"-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine))
+    by DeviceName, Minute = bin(Timestamp, 1m)
+| where Count >= 2
+| sort by Minute desc

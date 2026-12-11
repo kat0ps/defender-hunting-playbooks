@@ -1,0 +1,20 @@
+// Step 3: IIS worker (w3wp.exe) spawning shells, LOLBins or recon tools
+// HIGHEST VALUE host signal for NemesIIS exploitation.
+// BAD: whoami / cmd /c set /a / certutil / powershell -enc / net user under w3wp
+// NOISE: some apps legitimately shell out - compare with the app's normal behaviour
+let lookback = 14d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+let SuspiciousChildren = dynamic(["cmd.exe","powershell.exe","pwsh.exe","powershell_ise.exe","certutil.exe","mshta.exe",
+    "whoami.exe","hostname.exe","ipconfig.exe","tasklist.exe","netstat.exe","net.exe","net1.exe","route.exe","findstr.exe",
+    "reg.exe","cscript.exe","wscript.exe","rundll32.exe","regsvr32.exe","bitsadmin.exe","curl.exe","systeminfo.exe",
+    "nltest.exe","schtasks.exe","sc.exe","quser.exe","query.exe","arp.exe","nslookup.exe","wmic.exe"]);
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where InitiatingProcessFileName =~ "w3wp.exe"
+| where FileName in~ (SuspiciousChildren)
+| extend AppPool = extract(@"-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+| extend HighConfidence = ProcessCommandLine matches regex @"(?i)(whoami|set\s+/a|NEMESIIS|__NEM_|certutil.+(urlcache|-f)|-enc|frombase64|downloadstring|invoke-webrequest|iwr\s|net\s+user|o_[a-z0-9]{6}\.txt)"
+| project Timestamp, DeviceName, AppPool, AccountName, FileName, ProcessCommandLine, HighConfidence,
+          W3wpPid = InitiatingProcessId, SHA256, DeviceId, ReportId
+| sort by Timestamp desc

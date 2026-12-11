@@ -1,0 +1,36 @@
+// Step 17: Single-device timeline around the first hit + Defender alerts
+// Set targetDevice + alertTime (UTC!) from your first hit, widen windowBefore/After as needed.
+// Part B lists Defender alerts on the same device.
+
+// ---------- PART A: unified timeline ----------
+let targetDevice = "web-srv01";                       // short name or FQDN
+let alertTime = datetime(2026-12-09 06:00:00);        // UTC - SAST is UTC+2
+let windowBefore = 30m;
+let windowAfter = 2h;
+let Start = alertTime - windowBefore;
+let End = alertTime + windowAfter;
+let Dev = (T:(DeviceName:string, Timestamp:datetime)) { T | where Timestamp between (Start .. End) | where DeviceName =~ targetDevice or tostring(split(DeviceName, ".")[0]) =~ targetDevice };
+union
+  (DeviceProcessEvents  | invoke Dev() | extend Category = "Process",  What = strcat(InitiatingProcessFileName, " -> ", FileName), Detail = ProcessCommandLine),
+  (DeviceFileEvents     | invoke Dev() | where not(FolderPath has_any (@"\Windows\Prefetch\", @"\AppData\Local\Microsoft\Windows\INetCache\"))
+                                       | extend Category = "File",     What = strcat(ActionType, " by ", InitiatingProcessFileName), Detail = FolderPath),
+  (DeviceNetworkEvents  | invoke Dev() | where RemoteIPType != "Loopback"
+                                       | extend Category = "Network",  What = strcat(ActionType, " ", InitiatingProcessFileName), Detail = strcat(RemoteIP, ":", RemotePort, " ", RemoteUrl)),
+  (DeviceRegistryEvents | invoke Dev() | extend Category = "Registry", What = strcat(ActionType, " by ", InitiatingProcessFileName), Detail = strcat(RegistryKey, " :: ", RegistryValueName, " = ", RegistryValueData)),
+  (DeviceEvents         | invoke Dev() | extend Category = "Event",    What = ActionType, Detail = strcat(FileName, " ", ProcessCommandLine, " ", tostring(AdditionalFields))),
+  (DeviceLogonEvents    | invoke Dev() | extend Category = "Logon",    What = strcat(ActionType, " ", LogonType), Detail = strcat(AccountDomain, "\\", AccountName, " from ", RemoteIP))
+| extend InW3wpTree = InitiatingProcessFileName =~ "w3wp.exe" or InitiatingProcessParentFileName =~ "w3wp.exe"
+| project Timestamp, Category, InW3wpTree, What, Detail, InitiatingProcessCommandLine, SHA256, ReportId
+| sort by Timestamp asc
+| take 10000
+
+
+// ---------- PART B: Defender alerts on the device (last 30d) ----------
+let targetDevice = "web-srv01";
+AlertEvidence
+| where Timestamp > ago(30d)
+| where DeviceName =~ targetDevice or tostring(split(DeviceName, ".")[0]) =~ targetDevice
+| summarize Evidence = make_set(strcat(EntityType, ":", coalesce(FileName, ProcessCommandLine, RemoteIP, AccountName)), 30) by AlertId
+| join kind=inner (AlertInfo | where Timestamp > ago(30d)) on AlertId
+| project Timestamp, Title, Severity, Category, AttackTechniques, ServiceSource, DetectionSource, Evidence, AlertId
+| sort by Timestamp asc

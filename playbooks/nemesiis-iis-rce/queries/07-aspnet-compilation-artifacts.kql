@@ -1,0 +1,31 @@
+// Step 7: ASP.NET dynamic-compilation artifacts (Temporary ASP.NET Files)
+// The exploit makes ASP.NET generate .vb source and an App_Web_*.dll, then w3wp loads it.
+// Legit after deploys/app-pool recycles -> correlate with change windows and with queries 03/04.
+// Interesting: compiles of the aspnet_webadmin carrier, or bursts at odd hours on long-stable apps.
+// Grab suspicious .vb/.cmdline files with Live Response and grep for NEMESIIS / Process.Start / WScript.Shell.
+
+// ---------- PART A: generated source / assemblies written ----------
+let lookback = 14d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+DeviceFileEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where FolderPath has @"\Temporary ASP.NET Files\"
+| where FileName matches regex @"(?i)(\.vb|\.cmdline|\.out|^App_Web_.+\.dll)$"
+| summarize Files = make_set(FileName, 50), Paths = make_set(FolderPath, 10), Count = count()
+    by DeviceName, Minute = bin(Timestamp, 1m), InitiatingProcessFileName
+| extend HasVbSource = Files has ".vb"
+| sort by Minute desc
+
+
+// ---------- PART B: w3wp loading freshly compiled App_Web assemblies ----------
+let lookback = 14d;
+let targetDevices = dynamic([]);
+DeviceImageLoadEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where InitiatingProcessFileName =~ "w3wp.exe"
+| where FolderPath has @"\Temporary ASP.NET Files\" and FileName startswith "App_Web_"
+| extend AppPool = extract(@"-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+| project Timestamp, DeviceName, AppPool, FileName, FolderPath, SHA256, W3wpPid = InitiatingProcessId, DeviceId, ReportId
+| sort by Timestamp desc

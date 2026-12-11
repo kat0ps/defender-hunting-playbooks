@@ -1,0 +1,94 @@
+// Step 15: Persistence, privilege escalation and defence evasion
+// Run each block separately (select block -> Run query).
+
+// ---------- 12A: scheduled tasks (WinUpdate*, WinComponent*, WinWatchdog) ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+union
+  (DeviceEvents
+   | where Timestamp > ago(lookback)
+   | where ActionType in ("ScheduledTaskCreated","ScheduledTaskUpdated")
+   | extend TaskName = tostring(parse_json(AdditionalFields).TaskName), TaskContent = tostring(parse_json(AdditionalFields).TaskContent)),
+  (DeviceProcessEvents
+   | where Timestamp > ago(lookback)
+   | where FileName =~ "schtasks.exe" and ProcessCommandLine has "/create"
+   | extend TaskName = extract(@"(?i)/tn\s+""?([^""/]+)", 1, ProcessCommandLine), TaskContent = ProcessCommandLine)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where TaskName matches regex @"(?i)(WinUpdate|WinComponent|WinWatchdog)" or TaskContent matches regex @"(?i)(EdgeUpdate\\[a-z0-9]{8}\\|winsvc\.exe|ths75esvc|certutil|-enc|\\Temp\\)"
+| project Timestamp, DeviceName, ActionType, TaskName, TaskContent, InitiatingProcessFileName, InitiatingProcessCommandLine, DeviceId, ReportId
+
+
+// ---------- 12B: Run-key persistence ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);
+DeviceRegistryEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where ActionType == "RegistryValueSet"
+| where RegistryKey has @"\CurrentVersion\Run"
+| where RegistryValueName in~ ("WinComponent","WinUpdateE7RH") or RegistryValueName matches regex @"(?i)^WinUpdate[A-Z0-9]{4}$"
+     or RegistryValueData matches regex @"(?i)(EdgeUpdate\\[a-z0-9]{8}\\|winsvc\.exe|ths75esvc|\\Windows\\Temp\\|\\Users\\Public\\)"
+| project Timestamp, DeviceName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName, InitiatingProcessCommandLine, DeviceId, ReportId
+
+
+// ---------- 12C: new local accounts / admin group adds (svc_iis*) ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);
+union
+  (DeviceEvents
+   | where Timestamp > ago(lookback)
+   | where ActionType in ("UserAccountCreated","UserAccountAddedToLocalGroup")
+   | extend Detail = tostring(AdditionalFields)),
+  (DeviceProcessEvents
+   | where Timestamp > ago(lookback)
+   | where FileName in~ ("net.exe","net1.exe","powershell.exe","pwsh.exe")
+   | where ProcessCommandLine matches regex @"(?i)(net1?\s+(user|localgroup)\s+.+/add|New-LocalUser|Add-LocalGroupMember|svc_iis)"
+   | extend Detail = ProcessCommandLine)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| project Timestamp, DeviceName, ActionType, AccountName, Detail, InitiatingProcessFileName, InitiatingProcessCommandLine, DeviceId, ReportId
+| sort by Timestamp asc
+
+
+// ---------- 12D: Defender exclusions / tampering ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);
+union
+  (DeviceRegistryEvents
+   | where Timestamp > ago(lookback)
+   | where RegistryKey has @"\Windows Defender\Exclusions\" and ActionType in ("RegistryValueSet","RegistryKeyCreated")
+   | extend Detail = strcat(RegistryKey, " :: ", RegistryValueName)),
+  (DeviceProcessEvents
+   | where Timestamp > ago(lookback)
+   | where ProcessCommandLine matches regex @"(?i)(Add-MpPreference|Set-MpPreference).+(Exclusion|DisableRealtime|DisableBehavior)"
+   | extend Detail = ProcessCommandLine)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| project Timestamp, DeviceName, Detail, InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessAccountName, DeviceId, ReportId
+
+
+// ---------- 12E: GodPotato / token impersonation -> SYSTEM from IIS context ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where (FileName has "potato" or ProcessCommandLine has "potato" or ProcessCommandLine matches regex @"(?i)-cmd\s+""?(cmd|powershell)")
+     or (InitiatingProcessAccountDomain =~ "IIS APPPOOL" and AccountName =~ "system")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessAccountName, FileName, ProcessCommandLine, InitiatingProcessFileName, DeviceId, ReportId
+
+
+// ---------- 12F: zoom.exe + WINMM.dll sideload from unusual folder; startup folder drops ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);
+union
+  (DeviceImageLoadEvents
+   | where Timestamp > ago(lookback)
+   | where InitiatingProcessFileName =~ "zoom.exe" and FileName =~ "winmm.dll"
+   | where not(FolderPath startswith @"C:\Windows\")
+   | extend Detail = strcat("Sideload: ", InitiatingProcessFolderPath, " loaded ", FolderPath)),
+  (DeviceFileEvents
+   | where Timestamp > ago(lookback)
+   | where FolderPath has @"\Start Menu\Programs\Startup\" and FileName matches regex @"(?i)\.(cmd|bat|lnk|vbs|ps1)$"
+   | where FileName has_any ("edge","WinComponent","update") or InitiatingProcessFileName in~ ("cmd.exe","powershell.exe","pwsh.exe","w3wp.exe")
+   | extend Detail = strcat("Startup drop: ", FolderPath))
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| project Timestamp, DeviceName, Detail, SHA256, InitiatingProcessFileName, InitiatingProcessCommandLine, DeviceId, ReportId

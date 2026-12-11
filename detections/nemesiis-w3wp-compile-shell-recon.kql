@@ -1,0 +1,35 @@
+// Detection: NemesIIS - IIS worker compiles (vbc/csc) then spawns a shell, or runs recon/download tools
+// Playbook: playbooks/nemesiis-iis-rce/README.md
+// Severity: High | Frequency: Every 1 hour | MITRE: T1190, T1505.003, T1059.003, T1105
+// Entities: Device = DeviceId
+// Tuning: apps that shell out by design repeat the same command line; exclude by exact ProcessCommandLine after review
+// Status: Untested
+let shells = dynamic(["cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "certutil.exe", "mshta.exe",
+                      "cscript.exe", "wscript.exe", "net.exe", "net1.exe", "hostname.exe", "ipconfig.exe",
+                      "tasklist.exe", "netstat.exe", "route.exe", "systeminfo.exe", "nltest.exe", "bitsadmin.exe", "curl.exe"]);
+let recon = dynamic(["whoami.exe", "hostname.exe", "ipconfig.exe", "tasklist.exe", "netstat.exe", "route.exe",
+                     "systeminfo.exe", "nltest.exe", "certutil.exe", "bitsadmin.exe", "curl.exe", "net.exe", "net1.exe"]);
+let w3wpChildren = DeviceProcessEvents
+    | where Timestamp > ago(4h)
+    | where InitiatingProcessFileName =~ "w3wp.exe";
+let compiles = w3wpChildren
+    | where FileName in~ ("vbc.exe", "csc.exe")
+    | project DeviceId, W3wpPid = InitiatingProcessId, W3wpStart = InitiatingProcessCreationTime, CompileTime = Timestamp;
+let shellsSpawned = w3wpChildren
+    | where FileName in~ (shells);
+// A: shell from the same w3wp process within 2 minutes of a compile
+let compileThenShell = shellsSpawned
+    | extend W3wpPid = InitiatingProcessId, W3wpStart = InitiatingProcessCreationTime
+    | join kind=inner compiles on DeviceId, W3wpPid, W3wpStart
+    | where Timestamp between (CompileTime .. (CompileTime + 2m))
+    | summarize arg_min(Timestamp, *) by ReportId, DeviceId
+    | extend Reason = "Compile then shell (same w3wp, <2 min)";
+// B: recon / download tools or cmd 'set /a' canary directly under w3wp
+let reconDirect = shellsSpawned
+    | where FileName in~ (recon) or ProcessCommandLine matches regex @"(?i)(whoami|set\s+/a|certutil.+(urlcache|-f)|-enc\s|frombase64|downloadstring)"
+    | extend Reason = "Recon/download tool under w3wp";
+union compileThenShell, reconDirect
+| summarize arg_min(Timestamp, *) by ReportId, DeviceId
+| extend AppPool = extract(@"-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+| project Timestamp, ReportId, DeviceId, DeviceName, AccountName, AppPool, Reason,
+          FileName, ProcessCommandLine, InitiatingProcessCommandLine, SHA256

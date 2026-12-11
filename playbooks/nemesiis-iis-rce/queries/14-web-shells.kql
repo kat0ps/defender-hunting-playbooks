@@ -1,0 +1,32 @@
+// Step 14: Web shells written to disk
+// Part A = script files written by w3wp / shells / download tools.
+// Part B = known naming patterns (svc_XXXXXX.aspx, _vti_XXXXXX, health.aspx, aspnet_client drops).
+// A web shell keeps the attacker in AFTER patching - must be removed.
+
+// ---------- PART A: web-script files written by suspicious processes ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+DeviceFileEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where ActionType in ("FileCreated","FileModified","FileRenamed")
+| where FileName matches regex @"(?i)\.(aspx|ashx|asmx|asp|asax|cshtml|svc|config|soap)$"
+| where InitiatingProcessFileName in~ ("w3wp.exe","cmd.exe","powershell.exe","pwsh.exe","certutil.exe","cscript.exe","wscript.exe","mshta.exe","bitsadmin.exe","curl.exe")
+| where not(FolderPath has @"\Temporary ASP.NET Files\")
+| project Timestamp, DeviceName, ActionType, FolderPath, FileName, SHA256, InitiatingProcessFileName,
+          InitiatingProcessCommandLine, InitiatingProcessParentFileName, DeviceId, ReportId
+| sort by Timestamp asc
+
+
+// ---------- PART B: known web-shell naming patterns (any writer) ----------
+let lookback = 30d;
+let targetDevices = dynamic([]);
+DeviceFileEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where ActionType in ("FileCreated","FileRenamed")
+| where FileName matches regex @"(?i)^(svc_[a-z0-9]{6}|_vti_[0-9a-f]{6}|health)\.(aspx|ashx|asmx)$"
+     or (FolderPath has @"\aspnet_client\" and FileName matches regex @"(?i)\.(aspx|ashx|asmx)$")
+| project Timestamp, DeviceName, ActionType, FolderPath, FileName, SHA256, InitiatingProcessFileName,
+          InitiatingProcessCommandLine, DeviceId, ReportId
+| sort by Timestamp asc

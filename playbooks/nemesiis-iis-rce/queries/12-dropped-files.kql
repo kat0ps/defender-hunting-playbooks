@@ -1,0 +1,19 @@
+// Step 12: Known dropped files (miners, droppers, GodPotato, implants, staging)
+// Check path for svchost.exe (only legit in System32/SysWOW64/WinSxS) and anything under EdgeUpdate
+// that is not Microsoft-signed.
+let lookback = 30d;
+let targetDevices = dynamic([]);   // e.g. dynamic(["web-srv01"]) ; empty = all
+let BadNames = dynamic(["nw.exe","netsvc.exe","nm-helper.exe","GodPotato-NET4.exe","GodPotato.exe","b.bat","health.aspx",
+    "ws.b64","pot.ps1","v8agent.exe","ths75esvc.exe","avkiller_2d.zip","config_oegzvp.tmp",".dsync_rs.cache","WinComponent.lnk"]);
+DeviceFileEvents
+| where Timestamp > ago(lookback)
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| where ActionType in ("FileCreated","FileRenamed","FileModified")
+| where FileName in~ (BadNames)
+     or (FileName =~ "svchost.exe" and not(FolderPath has_any (@"\System32\", @"\SysWOW64\", @"\WinSxS\", @"\servicing\")))
+     or (FileName =~ "winsvc.exe" and FolderPath has_any (@"\ProgramData\", @"\EdgeUpdate\"))
+     or (FolderPath has @"\Microsoft\EdgeUpdate\" and FileName endswith ".exe" and InitiatingProcessFileName !in~ ("MicrosoftEdgeUpdate.exe","msiexec.exe","setup.exe"))
+     or (FileName in~ ("powershell.exe","pwsh.exe") and not(FolderPath has_any (@"\Windows\System32\", @"\Windows\SysWOW64\", @"\WinSxS\", @"\PowerShell\")))
+| project Timestamp, DeviceName, ActionType, FolderPath, FileName, SHA256, InitiatingProcessFileName,
+          InitiatingProcessCommandLine, InitiatingProcessParentFileName, DeviceId, ReportId
+| sort by Timestamp asc
