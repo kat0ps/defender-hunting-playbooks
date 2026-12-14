@@ -1,0 +1,16 @@
+// Step 5: One-line patch status summary for reporting (re-run daily until NemesIIS-open = 0)
+// TVM tables are a current snapshot (no history) - save each day's result to track progress.
+let webServers = DeviceTvmSoftwareInventory
+    | where SoftwareName has_any ("internet_information_services", "iis", "exchange_server", "sharepoint")
+    | distinct DeviceId, OSPlatform;
+let vulns = DeviceTvmSoftwareVulnerabilities
+    | where CveId in ("CVE-2026-142748", "CVE-2026-145705")
+    | summarize NemesIIS = countif(CveId == "CVE-2026-142748") > 0, IIS2Bleed = countif(CveId == "CVE-2026-145705") > 0 by DeviceId;
+webServers
+| join kind=leftouter vulns on DeviceId
+| summarize WebServers        = dcount(DeviceId),
+            NemesIIS_Open     = dcountif(DeviceId, NemesIIS == true),
+            IIS2Bleed_Open    = dcountif(DeviceId, IIS2Bleed == true),
+            NoFix_2012        = dcountif(DeviceId, OSPlatform in~ ("WindowsServer2012", "WindowsServer2012R2")),
+            NeitherOpen       = dcountif(DeviceId, isnull(NemesIIS) or (NemesIIS == false and IIS2Bleed == false))
+| extend AsOf = now(), PercentNemesIISClosed = round(100.0 * (WebServers - NemesIIS_Open) / WebServers, 1)

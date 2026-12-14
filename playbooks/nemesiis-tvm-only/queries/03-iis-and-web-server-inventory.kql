@@ -1,0 +1,31 @@
+// Step 3: Which devices run IIS, Exchange or SharePoint (the servers NemesIIS can actually reach)?
+// NemesIIS only matters where IIS + ASP.NET (.NET Framework) is installed. Exchange and SharePoint are top priority.
+// TVM product names vary by version - if IIS doesn't show, run the "discover names" block at the bottom first.
+let targetDevices = dynamic([]);   // empty = all
+DeviceTvmSoftwareInventory
+| where array_length(targetDevices) == 0 or DeviceName in~ (targetDevices) or tostring(split(DeviceName, ".")[0]) in~ (targetDevices)
+| extend Role = case(
+    SoftwareName has_any ("internet_information_services", "iis"),          "IIS",
+    SoftwareName has "exchange_server",                                       "Exchange",
+    SoftwareName has "sharepoint",                                            "SharePoint",
+    SoftwareName has ".net_framework",                                        ".NET Framework",
+    "")
+| where Role != ""
+| summarize Roles = make_set(Role),
+            Products = make_set(strcat(SoftwareName, " ", SoftwareVersion)),
+            DotNetVersions = make_set_if(SoftwareVersion, Role == ".NET Framework"),
+            EndOfSupport = make_set_if(strcat(SoftwareName, ": ", EndOfSupportStatus), isnotempty(EndOfSupportStatus))
+    by DeviceId, DeviceName, OSPlatform, OSVersion
+| extend IsWebServer = array_length(set_intersect(Roles, dynamic(["IIS", "Exchange", "SharePoint"]))) > 0,
+         IsExchangeOrSharePoint = array_length(set_intersect(Roles, dynamic(["Exchange", "SharePoint"]))) > 0,
+         NoPatchAvailable = OSPlatform in~ ("WindowsServer2012", "WindowsServer2012R2")
+| where IsWebServer      // remove this line to also see servers that only have .NET Framework
+| project DeviceName, OSPlatform, IsExchangeOrSharePoint, NoPatchAvailable, Roles, DotNetVersions, Products, EndOfSupport, DeviceId
+| sort by IsExchangeOrSharePoint desc, NoPatchAvailable desc, DeviceName asc
+
+
+// ---------- Discover names: what does TVM call IIS / Exchange / SharePoint in your tenant? ----------
+DeviceTvmSoftwareInventory
+| where SoftwareName has_any ("iis", "internet_information", "exchange", "sharepoint", ".net_framework", "asp")
+| summarize Devices = dcount(DeviceId), Versions = make_set(SoftwareVersion, 20) by SoftwareVendor, SoftwareName
+| sort by Devices desc

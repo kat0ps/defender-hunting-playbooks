@@ -4,6 +4,8 @@
 **Triggers:** w3wp.exe spawning cmd / PowerShell / whoami / certutil, web shell alerts on an IIS server, an *IIS worker process spawned suspicious process* style alert, a vulnerability report for CVE-2026-142748 / CVE-2026-145705, or the [NemesIIS detections](#related-detection-rules)
 **MITRE ATT&CK:** T1190 Exploit Public-Facing Application · T1505.003 Web Shell · T1059.003 Windows Command Shell · T1059.001 PowerShell · T1552.001 Credentials In Files · T1105 Ingress Tool Transfer · T1053.005 Scheduled Task · T1136.001 Local Account · T1134 Access Token Manipulation · T1562.001 Impair Defenses
 
+> **Only have the `DeviceTvm*` tables?** If `DeviceProcessEvents` or `DeviceInfo` return *"does not refer to any known table"*, use the [exposure & patching version](../nemesiis-tvm-only/README.md) instead.
+
 ---
 
 ## How the attack works

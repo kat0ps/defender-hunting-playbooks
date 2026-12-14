@@ -1,0 +1,32 @@
+// Step 4: Priority list - web servers (IIS/Exchange/SharePoint) joined with their vulnerability status
+// Priority 1 = no patch exists (Server 2012/R2) or Exchange/SharePoint still vulnerable to NemesIIS
+// Priority 2 = IIS server still vulnerable to NemesIIS
+// Priority 3 = IIS server vulnerable to IIS2Bleed only
+// Priority 4 = IIS server with neither CVE open (patched, or not yet assessed - confirm on host)
+// Internet exposure is NOT in these tables: add it from your firewall/NAT/load-balancer list.
+let webServers = DeviceTvmSoftwareInventory
+    | where SoftwareName has_any ("internet_information_services", "iis", "exchange_server", "sharepoint")
+    | summarize IsExchangeOrSharePoint = countif(SoftwareName has_any ("exchange_server", "sharepoint")) > 0,
+                WebProducts = make_set(strcat(SoftwareName, " ", SoftwareVersion))
+        by DeviceId, DeviceName, OSPlatform;
+let vulns = DeviceTvmSoftwareVulnerabilities
+    | where CveId in ("CVE-2026-142748", "CVE-2026-145705")
+    | summarize CVEs = make_set(CveId), RecommendedUpdates = make_set(RecommendedSecurityUpdate) by DeviceId;
+webServers
+| join kind=leftouter vulns on DeviceId
+| extend NemesIIS  = tostring(CVEs) contains "CVE-2026-142748",
+         IIS2Bleed = tostring(CVEs) contains "CVE-2026-145705",
+         NoPatchAvailable = OSPlatform in~ ("WindowsServer2012", "WindowsServer2012R2")
+| extend Priority = case(
+    NoPatchAvailable or (IsExchangeOrSharePoint and NemesIIS), 1,
+    NemesIIS,  2,
+    IIS2Bleed, 3,
+    4)
+| extend Action = case(
+    NoPatchAvailable, "No fix exists: isolate / remove internet exposure; run compromise checks",
+    NemesIIS and IIS2Bleed, "Install .NET Framework update + Windows CU, reboot; run compromise checks",
+    NemesIIS,  "Install .NET Framework update, reboot; run compromise checks",
+    IIS2Bleed, "Install Windows CU, reboot; rotate machine keys if internet-facing",
+    "Confirm System.Web.dll build + reboot on host; run compromise checks if patched after 9 Dec")
+| project Priority, DeviceName, OSPlatform, IsExchangeOrSharePoint, NemesIIS, IIS2Bleed, NoPatchAvailable, Action, RecommendedUpdates, WebProducts
+| sort by Priority asc, DeviceName asc
