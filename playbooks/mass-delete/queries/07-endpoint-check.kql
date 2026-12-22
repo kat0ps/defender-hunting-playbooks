@@ -1,0 +1,23 @@
+// Step 7: did a process on the user's device do it, and were backups attacked too?
+// OneDrive.exe or explorer.exe deleting files is expected. powershell, python, rclone or an unknown binary is not
+// Any "Recovery tampering" row (shadow copies, backups, boot recovery) is a strong ransomware sign: isolate the device
+// Needs Defender for Endpoint. DeviceFileEvents doesn't record every delete, so no rows is NOT proof
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+union
+    (DeviceFileEvents
+     | where Timestamp between ((alertTime - 1d) .. (alertTime + 1d)) and InitiatingProcessAccountUpn =~ user
+     | where ActionType in ("FileDeleted", "FileRenamed")
+     | summarize Events = count(), First = min(Timestamp), Last = max(Timestamp), Sample = make_set(FileName, 15)
+                 by DeviceName, Detail = ActionType, Process = InitiatingProcessFileName, SHA256 = InitiatingProcessSHA256
+     | extend Finding = "File activity"),
+    (DeviceProcessEvents
+     | where Timestamp between ((alertTime - 1d) .. (alertTime + 1d))
+     | where (FileName =~ "vssadmin.exe" and ProcessCommandLine has_any ("delete", "resize"))
+         or (FileName =~ "wbadmin.exe" and ProcessCommandLine has "delete")
+         or (FileName =~ "bcdedit.exe" and ProcessCommandLine has_any ("recoveryenabled", "bootstatuspolicy"))
+         or (ProcessCommandLine has "shadowcopy" and ProcessCommandLine has "delete")
+     | summarize Events = count(), First = min(Timestamp), Last = max(Timestamp), Sample = make_set(ProcessCommandLine, 15)
+                 by DeviceName, Detail = FileName, Process = InitiatingProcessFileName
+     | extend Finding = "Recovery tampering (any user)")
+| sort by Finding desc, Events desc

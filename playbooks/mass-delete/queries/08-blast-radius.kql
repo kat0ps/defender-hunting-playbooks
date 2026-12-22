@@ -1,0 +1,16 @@
+// Step 8: is anyone else deleting in bulk, or using the same IPs?
+// Several accounts at once, or one shared IP = treat as possible ransomware or a compromised admin
+// Raise or lower minDeletes to suit your tenant; leave ips as it is if step 5 found nothing suspicious
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let ips = dynamic(["x.x.x.x"]);
+let minDeletes = 100;
+CloudAppEvents
+| where Timestamp between ((alertTime - 1d) .. (alertTime + 1d))
+| where ActionType in ("FileRecycled", "FileDeleted", "FolderRecycled", "FolderDeleted", "SiteDeleted",
+                       "FileDeletedFirstStageRecycleBin", "FileDeletedSecondStageRecycleBin")
+| extend OnSuspectIP = IPAddress in (ips)
+| summarize Deletes = count(), BinPurges = countif(ActionType endswith "StageRecycleBin"),
+            IPs = make_set(IPAddress, 10), First = min(Timestamp), Last = max(Timestamp)
+            by AccountObjectId, AccountDisplayName, OnSuspectIP, Hour = bin(Timestamp, 1h)
+| where Deletes > minDeletes or OnSuspectIP
+| sort by OnSuspectIP desc, Deletes desc

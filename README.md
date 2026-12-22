@@ -18,6 +18,7 @@ Each playbook walks through an investigation from alert to verdict to containmen
 | [Leaked credentials (single user)](playbooks/leaked-credentials/README.md) | Identity | A *Leaked credentials* risk detection, or a report that one user's password is in a dump or stealer log | T1078.004, T1589.001, T1555.003 |
 | [Password spray / brute force](playbooks/password-spray/README.md) | Identity | Many failed sign-ins across users, lockout spikes, or a password spray alert | T1110.003, T1110.001 |
 | [Mass download (SharePoint / OneDrive)](playbooks/mass-download/README.md) | Cloud data | A *Mass download* / *Unusual file download* alert or behavior, or a concern that a user or leaver is taking files | T1530, T1213.002, T1567.002, T1052.001, T1078.004 |
+| [Mass delete (SharePoint / OneDrive)](playbooks/mass-delete/README.md) | Cloud data | A *Mass delete* / *Unusual file deletion activity* or *Ransomware activity* alert or behavior, or files that have gone missing | T1485, T1486, T1490, T1078.004 |
 | [User-reported email](playbooks/user-reported-email/README.md) | Email | An *Email reported by user as malware or phish* alert, or a Report-button submission | T1566.001, T1566.002, T1656 |
 | [Phishing email triage](playbooks/phishing-triage/README.md) | Email | A user-reported phish, malicious URL click, or post-delivery removal alert | T1566.001, T1566.002, T1204 |
 | [Business email compromise](playbooks/business-email-compromise/README.md) | Email | A suspicious inbox rule or forwarding, a banking-details change request, payment fraud, or a payment email that arrived late or altered | T1114.003, T1564.008, T1534, T1656 |
@@ -37,6 +38,8 @@ Leaked credentials ──password used──────────────
 Business email compromise ◀──inbox rules / fraud emails── any compromised account
 User compromise ──routes to──▶ AiTM · Password spray · Leaked credentials · BEC (once the entry point is known)
 Mass download ──new IP / device──▶ User compromise
+Mass delete ──new IP / device──▶ User compromise
+Mass delete ──downloads came first──▶ Mass download
 NemesIIS (IIS RCE) ──w3wp spawned PowerShell──▶ Suspicious PowerShell
 ```
 
@@ -90,6 +93,7 @@ lab/                                # cloud detection engineering lab: Terraform
 
 ## Changelog
 
+- **2026-12-22**: Added mass delete playbook (SharePoint / OneDrive): alert or behavior scope, delete summary, file list with recovery location, 30-day baseline, sign-in check, activity pattern (ransomware, theft or clean-up), endpoint and backup tampering, blast radius, recovery steps. Detection rule to follow.
 - **2026-12-22**: Added mass download playbook (SharePoint / OneDrive): alert or behavior scope, download summary, file list, 30-day baseline, sign-in check, sharing and deletes, email out, endpoint exfiltration (USB, copy tools, personal cloud), blast radius. Covers compromised account and insider cases. Detection rule to follow.
 - **2026-12-11**: Added NemesIIS exposure & patching playbook for tenants with only Defender Vulnerability Management tables: CVE coverage check, vulnerable devices, IIS/Exchange/SharePoint inventory, priority list, patch status summary, and an on-host compromise checklist.
 - **2026-12-11**: Added NemesIIS playbook (CVE-2026-142748 IIS/ASP.NET pre-auth RCE, plus IIS2Bleed CVE-2026-145705): IIS server scoping and exposure, triage scoreboard, w3wp shell children, compile-then-shell sequence, exploit markers, o_XXXXXX.txt staging, compilation artifacts, command history, machine-key and secret theft, hashes, dropped files, C2, web shells, persistence and privesc, scanner inbound, device timeline. Added 2 detection rules (16 total) with Sentinel versions.

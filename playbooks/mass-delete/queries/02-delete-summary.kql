@@ -1,0 +1,19 @@
+// Step 2: how much was deleted, from where, and with which client
+// Usual IP and client = leans benign. New IP, script user agent or an app you don't recognise = leans malicious
+// FileRecycled is the normal delete. RecycleBin stages mean someone emptied the bin too: deliberate until explained
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp between ((alertTime - 2d) .. (alertTime + 2d))
+| where AccountObjectId == userId
+| where ActionType in ("FileRecycled", "FileDeleted", "FolderRecycled", "FolderDeleted", "ListItemRecycled", "ListItemDeleted",
+                       "FileDeletedFirstStageRecycleBin", "FileDeletedSecondStageRecycleBin",
+                       "FolderDeletedFirstStageRecycleBin", "FolderDeletedSecondStageRecycleBin",
+                       "FileVersionsAllDeleted", "SiteDeleted")
+| extend Raw = todynamic(RawEventData)
+| extend Site = tostring(Raw.SiteUrl), ClientApp = tostring(Raw.ApplicationDisplayName)
+| summarize Events = count(), Items = dcount(ObjectName), First = min(Timestamp), Last = max(Timestamp),
+            Sites = make_set(Site, 10), Sample = make_set(ObjectName, 10)
+            by ActionType, Application, IPAddress, CountryCode, ISP, ClientApp, OAuthAppId, UserAgent
+| sort by Events desc
