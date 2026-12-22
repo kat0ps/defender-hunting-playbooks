@@ -1,0 +1,19 @@
+// Step 5: was it really the user? Sign-ins around the download, compared with the 30 days before
+// NewIP or NewDevice = true on a successful sign-in, an unmanaged device or a script user agent points to a stolen account
+// AadDeviceId is empty on unregistered devices, so NewDevice stays false for those: check IsManaged too
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let baseline = EntraIdSignInEvents
+    | where Timestamp > ago(30d) and Timestamp < alertTime - 2d
+    | where AccountUpn =~ user and ErrorCode == 0;
+let knownIPs = baseline | distinct IPAddress;
+let knownDevices = baseline | where isnotempty(AadDeviceId) | distinct AadDeviceId;
+EntraIdSignInEvents
+| where Timestamp between ((alertTime - 2d) .. (alertTime + 1d))
+| where AccountUpn =~ user and ErrorCode == 0
+| extend NewIP = IPAddress !in (knownIPs),
+         NewDevice = isnotempty(AadDeviceId) and AadDeviceId !in (knownDevices)
+| project Timestamp, NewIP, NewDevice, IPAddress, Country, City, Application, ClientAppUsed,
+          AuthenticationRequirement, ConditionalAccessStatus, RiskLevelDuringSignIn, RiskEventTypes,
+          DeviceName, IsManaged, IsCompliant, UserAgent, SessionId
+| sort by Timestamp asc

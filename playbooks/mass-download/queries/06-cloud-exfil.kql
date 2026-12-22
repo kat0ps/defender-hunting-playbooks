@@ -1,0 +1,16 @@
+// Step 6: what the account did with files after the download (sharing, uploads elsewhere, deletes)
+// Anonymous links or external invitations = data leaving through SharePoint. Deletes after downloads = leaver or sabotage pattern
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp between ((alertTime - 1d) .. (alertTime + 3d))
+| where AccountObjectId == userId
+| where ActionType in ("AnonymousLinkCreated", "AnonymousLinkUpdated", "SharingInvitationCreated", "AddedToSecureLink",
+                       "CompanyLinkCreated", "SharingSet", "FileUploaded", "FileSyncUploadedFull", "FileCopied",
+                       "FileRecycled", "FileDeleted", "FolderRecycled", "FileDeletedFirstStageRecycleBin")
+| extend Target = tostring(todynamic(RawEventData).TargetUserOrGroupName)
+| summarize Events = count(), Items = dcount(ObjectName), First = min(Timestamp), Last = max(Timestamp),
+            SharedWith = make_set_if(Target, isnotempty(Target), 20), Sample = make_set(ObjectName, 10)
+            by ActionType, Application, IPAddress
+| sort by First asc

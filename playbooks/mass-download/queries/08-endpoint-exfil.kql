@@ -1,0 +1,35 @@
+// Step 8: did the files leave the device? USB copies, copy tools, and personal cloud storage
+// Needs Defender for Endpoint on the device used. No rows is NOT proof: an unmanaged device is invisible here
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let startTime = alertTime - 1d;
+let endTime = alertTime + 3d;
+let usb = DeviceEvents
+    | where Timestamp between ((alertTime - 7d) .. endTime) and ActionType == "UsbDriveMounted"
+    | extend DriveLetter = toupper(substring(tostring(todynamic(AdditionalFields).DriveLetter), 0, 2))
+    | where isnotempty(DriveLetter)
+    | distinct DeviceId, DriveLetter;
+union
+    (DeviceFileEvents
+     | where Timestamp between (startTime .. endTime) and InitiatingProcessAccountUpn =~ user
+     | where ActionType in ("FileCreated", "FileRenamed")
+     | extend DriveLetter = toupper(substring(FolderPath, 0, 2))
+     | join kind=inner usb on DeviceId, DriveLetter
+     | summarize Events = count(), First = min(Timestamp), Last = max(Timestamp), Sample = make_set(FileName, 15)
+                 by DeviceName, Detail = DriveLetter, Process = InitiatingProcessFileName
+     | extend Channel = "USB drive"),
+    (DeviceProcessEvents
+     | where Timestamp between (startTime .. endTime) and AccountUpn =~ user
+     | where FileName in~ ("rclone.exe", "megasync.exe", "megacmd.exe", "winscp.exe", "filezilla.exe", "azcopy.exe",
+                           "7z.exe", "7zg.exe", "rar.exe", "winrar.exe", "robocopy.exe")
+     | summarize Events = count(), First = min(Timestamp), Last = max(Timestamp), Sample = make_set(ProcessCommandLine, 15)
+                 by DeviceName, Detail = FileName, Process = InitiatingProcessFileName
+     | extend Channel = "Copy or archive tool"),
+    (DeviceNetworkEvents
+     | where Timestamp between (startTime .. endTime) and InitiatingProcessAccountUpn =~ user
+     | where RemoteUrl has_any ("dropbox.com", "drive.google.com", "mega.nz", "mega.co.nz", "wetransfer.com", "box.com",
+                                "onedrive.live.com", "icloud.com", "pcloud.com", "gofile.io", "sendgb.com")
+     | summarize Events = count(), First = min(Timestamp), Last = max(Timestamp), Sample = make_set(RemoteIP, 15)
+                 by DeviceName, Detail = RemoteUrl, Process = InitiatingProcessFileName
+     | extend Channel = "Personal cloud storage")
+| sort by First asc

@@ -1,0 +1,16 @@
+// Step 3: list of downloaded files, for the data owner to judge sensitivity
+// Export the result. Look for HR, finance, client, legal, credential and source code files, and sites outside the user's job
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp between ((alertTime - 2d) .. (alertTime + 2d))
+| where AccountObjectId == userId
+| where ActionType in ("FileDownloaded", "FileSyncDownloadedFull", "FileSyncDownloadedPartial")
+| extend Raw = todynamic(RawEventData)
+| extend Site = tostring(Raw.SiteUrl), Folder = tostring(Raw.SourceRelativeUrl),
+         FileName = tostring(Raw.SourceFileName), Extension = tostring(Raw.SourceFileExtension),
+         LabelId = tostring(Raw.SensitivityLabelId)
+| summarize Downloads = count(), First = min(Timestamp), Last = max(Timestamp), IPs = make_set(IPAddress, 5)
+            by Site, Folder, FileName, Extension, LabelId, ObjectName
+| sort by Site asc, Folder asc, FileName asc
