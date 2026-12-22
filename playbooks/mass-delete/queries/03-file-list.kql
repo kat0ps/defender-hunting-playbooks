@@ -1,0 +1,19 @@
+// Step 3: list of deleted files, for the data owner and for recovery
+// Export the result. RecoverFrom says which recycle bin to look in
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp between ((alertTime - 2d) .. (alertTime + 2d))
+| where AccountObjectId == userId
+| where ActionType in ("FileRecycled", "FileDeleted", "FolderRecycled", "FolderDeleted",
+                       "FileDeletedFirstStageRecycleBin", "FileDeletedSecondStageRecycleBin",
+                       "FolderDeletedFirstStageRecycleBin", "FolderDeletedSecondStageRecycleBin")
+| extend Raw = todynamic(RawEventData)
+| extend RecoverFrom = case(ActionType endswith "SecondStageRecycleBin", "Not in a recycle bin: check retention or backup",
+                            ActionType endswith "FirstStageRecycleBin", "Second-stage (site collection) recycle bin",
+                            "First-stage (site or OneDrive) recycle bin")
+| project Timestamp, ActionType, RecoverFrom, Site = tostring(Raw.SiteUrl), Folder = tostring(Raw.SourceRelativeUrl),
+          FileName = tostring(Raw.SourceFileName), Extension = tostring(Raw.SourceFileExtension),
+          ObjectName, IPAddress, UserAgent
+| sort by Timestamp asc

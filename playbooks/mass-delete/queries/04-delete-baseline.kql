@@ -1,0 +1,13 @@
+// Step 4: is this volume normal for the user? One row per day for 30 days
+// Regular clean-ups show earlier peaks. One spike, or sites the user never touched before = keep digging
+let user = "user@domain.com";
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp > ago(30d) and AccountObjectId == userId
+| where ActionType in ("FileRecycled", "FileDeleted", "FolderRecycled", "FolderDeleted",
+                       "FileDeletedFirstStageRecycleBin", "FileDeletedSecondStageRecycleBin")
+| extend Site = tostring(todynamic(RawEventData).SiteUrl)
+| summarize Deletes = countif(ActionType !endswith "RecycleBin"), BinPurges = countif(ActionType endswith "RecycleBin"),
+            SiteCount = dcount(Site), Sites = make_set(Site, 10), IPs = make_set(IPAddress, 5)
+            by Day = bin(Timestamp, 1d)
+| sort by Day desc

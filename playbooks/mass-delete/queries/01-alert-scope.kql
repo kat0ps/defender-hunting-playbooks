@@ -1,0 +1,21 @@
+// Step 1: alert scope (who, which IP, which app, when)
+// Defender for Cloud Apps can record mass deletes as a behavior instead of an alert, so this checks both
+// Note the user, the IP(s) and the first time: you need them for every later step
+let user = "user@domain.com";
+let hits = union
+    (AlertInfo
+     | where Timestamp > ago(30d) and Title has_any ("delete", "deletion", "ransomware")
+     | join kind=inner (AlertEvidence | where Timestamp > ago(30d)
+                        | project AlertId, EntityType, AccountUpn, AccountObjectId, RemoteIP, Application) on AlertId
+     | project Timestamp, Source = "Alert", Id = AlertId, Name = Title, ServiceSource,
+               EntityType, AccountUpn, AccountObjectId, RemoteIP, Application),
+    (BehaviorInfo
+     | where Timestamp > ago(30d) and ActionType == "MassDelete"
+     | project Timestamp, BehaviorId, ActionType, ServiceSource
+     | join kind=inner (BehaviorEntities | where Timestamp > ago(30d)
+                        | project BehaviorId, EntityType, AccountUpn, AccountObjectId, RemoteIP, Application) on BehaviorId
+     | project Timestamp, Source = "Behavior", Id = BehaviorId, Name = ActionType, ServiceSource,
+               EntityType, AccountUpn, AccountObjectId, RemoteIP, Application);
+hits
+| where Id in ((hits | where AccountUpn =~ user | distinct Id))    // keeps the IP and app rows of the user's alerts
+| sort by Timestamp desc

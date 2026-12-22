@@ -59,7 +59,7 @@ So answer three questions in order: **was it the user, was it normal, and did th
 | Unfamiliar `ClientApp` or `OAuthAppId` | App or script pulling data | Check the app in Entra ID and who consented. Revoke it if unknown |
 | Clean sign-ins, but sites outside the user's role | Possible insider | Don't alert the user. Check steps 6–8 and involve HR |
 | Download, then USB, personal email or anonymous links | Data has probably left | Preserve evidence, escalate |
-| Download, then mass delete | Leaver or sabotage pattern | Escalate, and recover files from the recycle bin |
+| Download, then mass delete | Leaver or sabotage pattern | Escalate, and run the [mass delete playbook](../mass-delete/README.md) |
 
 ## Field notes
 

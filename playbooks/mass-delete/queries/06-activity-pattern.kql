@@ -1,0 +1,21 @@
+// Step 6: downloads, uploads, renames and deletes side by side, per 10 minutes
+// Uploads or renames together with deletes, plus one unfamiliar extension = ransomware pattern: contain now
+// Downloads then deletes = theft and destruction, or a leaver. Deletes only = clean-up, sync client or sabotage
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp between ((alertTime - 2d) .. (alertTime + 1d))
+| where AccountObjectId == userId
+| extend Raw = todynamic(RawEventData)
+| extend WrittenExt = iff(ActionType == "FileRenamed", tostring(Raw.DestinationFileExtension), tostring(Raw.SourceFileExtension))
+| summarize Downloads = countif(ActionType in ("FileDownloaded", "FileSyncDownloadedFull", "FileSyncDownloadedPartial")),
+            Uploads = countif(ActionType in ("FileUploaded", "FileSyncUploadedFull", "FileSyncUploadedPartial")),
+            Changes = countif(ActionType in ("FileModified", "FileModifiedExtended")),
+            Renames = countif(ActionType == "FileRenamed"),
+            Deletes = countif(ActionType in ("FileRecycled", "FileDeleted", "FolderRecycled", "FolderDeleted")),
+            BinPurges = countif(ActionType endswith "StageRecycleBin"),
+            WrittenExtensions = make_set_if(WrittenExt, ActionType in ("FileUploaded", "FileSyncUploadedFull", "FileRenamed"), 15)
+            by Window = bin(Timestamp, 10m), IPAddress
+| where Downloads + Uploads + Changes + Renames + Deletes + BinPurges > 0
+| sort by Window asc
