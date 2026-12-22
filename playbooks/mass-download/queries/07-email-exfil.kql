@@ -1,0 +1,15 @@
+// Step 7: attachments the user emailed outside after the download
+// Personal mailboxes (gmail, outlook.com...) or their own name at another domain = likely data theft
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+EmailEvents
+| where Timestamp between ((alertTime - 1d) .. (alertTime + 7d))
+| where SenderFromAddress =~ user and EmailDirection == "Outbound" and AttachmentCount > 0
+| project NetworkMessageId, RecipientEmailAddress, Sent = Timestamp, Subject
+| join kind=inner (EmailAttachmentInfo
+                   | where Timestamp between ((alertTime - 1d) .. (alertTime + 7d))
+                   | project NetworkMessageId, RecipientEmailAddress, FileName, FileSize) on NetworkMessageId, RecipientEmailAddress
+| summarize Emails = dcount(NetworkMessageId), TotalMB = round(sum(FileSize) / 1048576.0, 1),
+            Files = make_set(FileName, 20), Subjects = make_set(Subject, 5), First = min(Sent), Last = max(Sent)
+            by RecipientEmailAddress
+| sort by TotalMB desc

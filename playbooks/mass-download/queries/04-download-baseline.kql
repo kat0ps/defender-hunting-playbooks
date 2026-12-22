@@ -1,0 +1,13 @@
+// Step 4: is this volume normal for the user? One row per day for 30 days
+// A similar peak every week or month-end = part of the job. One spike, or new sites on that day = keep digging
+let user = "user@domain.com";
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp > ago(30d) and AccountObjectId == userId
+| where ActionType in ("FileDownloaded", "FileSyncDownloadedFull", "FileSyncDownloadedPartial")
+| extend Site = tostring(todynamic(RawEventData).SiteUrl)
+| summarize Browser_or_App = dcountif(ObjectName, ActionType == "FileDownloaded"),
+            Sync = dcountif(ObjectName, ActionType != "FileDownloaded"),
+            SiteCount = dcount(Site), Sites = make_set(Site, 10), IPs = make_set(IPAddress, 5)
+            by Day = bin(Timestamp, 1d)
+| sort by Day desc

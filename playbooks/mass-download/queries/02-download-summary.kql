@@ -1,0 +1,16 @@
+// Step 2: how much was downloaded, from where, and with which client
+// FileSyncDownloadedFull = the OneDrive sync client. A new device doing its first sync looks exactly like a mass download
+// FileDownloaded from a browser, a script user agent or an app you don't recognise needs an explanation
+let user = "user@domain.com";
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let userId = toscalar(EntraIdSignInEvents | where AccountUpn =~ user | take 1 | project AccountObjectId);
+CloudAppEvents
+| where Timestamp between ((alertTime - 2d) .. (alertTime + 2d))
+| where AccountObjectId == userId
+| where ActionType in ("FileDownloaded", "FileSyncDownloadedFull", "FileSyncDownloadedPartial")
+| extend Raw = todynamic(RawEventData)
+| extend Site = tostring(Raw.SiteUrl), ClientApp = tostring(Raw.ApplicationDisplayName)
+| summarize Downloads = count(), Files = dcount(ObjectName), First = min(Timestamp), Last = max(Timestamp),
+            SiteCount = dcount(Site), Sites = make_set(Site, 10), Sample = make_set(ObjectName, 10)
+            by ActionType, Application, IPAddress, CountryCode, ISP, ClientApp, OAuthAppId, UserAgent
+| sort by Files desc

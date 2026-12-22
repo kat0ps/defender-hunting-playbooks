@@ -1,0 +1,15 @@
+// Step 9: is anyone else downloading in bulk, or using the same IPs?
+// Several unrelated users at once, or another account on a bad IP, turns one alert into an incident
+// Raise or lower minFiles to suit your tenant; leave ips as it is if step 5 found nothing suspicious
+let alertTime = datetime(2026-12-22 08:00:00);    // UTC
+let ips = dynamic(["x.x.x.x"]);
+let minFiles = 200;
+CloudAppEvents
+| where Timestamp between ((alertTime - 2d) .. (alertTime + 2d))
+| where ActionType in ("FileDownloaded", "FileSyncDownloadedFull", "FileSyncDownloadedPartial")
+| extend OnSuspectIP = IPAddress in (ips)
+| summarize Files = dcount(ObjectName), SyncShare = round(100.0 * countif(ActionType != "FileDownloaded") / count(), 0),
+            IPs = make_set(IPAddress, 10), UserAgents = make_set(UserAgent, 5), First = min(Timestamp), Last = max(Timestamp)
+            by AccountObjectId, AccountDisplayName, OnSuspectIP
+| where Files > minFiles or OnSuspectIP
+| sort by OnSuspectIP desc, Files desc
